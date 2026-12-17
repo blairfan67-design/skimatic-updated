@@ -146,6 +146,8 @@ ANALYZE_CACHE = cache.LRUCache(256)
 SIMPLIFY_CACHE = cache.LRUCache(256)
 # /study answers are AI-written questions, not article sentences (see HANDOFF.md, Privacy).
 STUDY_CACHE = cache.LRUCache(256)
+# /outline answers are positions (paragraph ids) plus short AI-written labels.
+OUTLINE_CACHE = cache.LRUCache(256)
 # /study is always ONE Gemini call, so it only sees the start of a very long
 # article: about the size of one /analyze chunk, which Gemini answers reliably.
 STUDY_MAX_CHARS = 25_000
@@ -190,6 +192,21 @@ class QuizItem(BaseModel):
 class StudyResponse(BaseModel):
     prequestions: list[PreQuestion]
     quiz: list[QuizItem]
+
+
+class OutlineRequest(BaseModel):
+    paragraphs: list[Paragraph]  # same shape and limits as /analyze
+
+
+class Section(BaseModel):
+    start_id: int
+    end_id: int
+    role: Role
+    label: str
+
+
+class OutlineResponse(BaseModel):
+    sections: list[Section]
 
 
 class SimplifyRequest(BaseModel):
@@ -561,3 +578,47 @@ async def study(req: StudyRequest, request: Request):
         log.info("study: cache miss, %d paragraphs sent, %d prequestions, %d quiz items",
                  len(paragraphs), len(result["prequestions"]), len(result["quiz"]))
     return StudyResponse(**result)
+
+
+# ---------------------------------------------------------------------------
+# /outline: the article's skeleton (one Gemini call per article)
+# ---------------------------------------------------------------------------
+
+class OutlineAnswerEmpty(Exception):
+    """The model's answer had no usable section ("The AI didn't answer properly")."""
+
+
+def outline_key(paragraphs: list[Paragraph]) -> str:
+    return cache.make_key(
+        model_name(), prompts.OUTLINE_PROMPT, [[p.id, cache.normalize(p.text)] for p in paragraphs]
+    )
+
+
+async def ask_outline(paragraphs: list[Paragraph], key: str) -> list[dict]:
+    """One Gemini call; cleans the answer and caches it only if it has a section."""
+    ratelimit.take_ai_call()  # 6.3 optional daily cap for the whole server
+    sections = filters.clean_outline(await llm.outline(paragraphs), paragraphs)
+    if not sections:
+        raise OutlineAnswerEmpty()  # not cached: asking again may go better
+    OUTLINE_CACHE.put(key, sections)
+    return sections
+
+
+@app.post("/outline", response_model=OutlineResponse)
+async def outline(req: OutlineRequest, request: Request):
+    # The reply is short (a few dozen ids and labels), so even the longest article
+    # allowed is one call: no chunking needed.
+    paragraphs = check_limits(req.paragraphs)
+    key = outline_key(paragraphs)
+
+    sections = OUTLINE_CACHE.get(key)
+    if sections is not None:
+        log.info("outline: cache hit")
+    else:
+        ratelimit.check("outline", request)  # 6.1 only uncached articles count
+        try:
+            sections = await ask_once(key, lambda: ask_outline(paragraphs, key))
+        except Exception as e:
+            raise llm_failure(e)
+        log.info("outline: cache miss, %d paragraphs, %d sections", len(paragraphs), len(sections))
+    return OutlineResponse(sections=[Section(**s) for s in sections])

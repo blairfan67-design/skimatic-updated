@@ -53,6 +53,43 @@
       </div>
     </section>
 
+    <!-- ======== Article map: sections + support levels (built by map-panel.js) ======== -->
+    <section class="card map" aria-labelledby="map-title">
+      <h2 id="map-title">Article map</h2>
+      <p class="hint">See the article's skeleton: what each part is doing, in your colors.</p>
+      <button id="map-get" class="secondary" type="button">
+        <span class="btn-label">Map this article</span>
+        <span class="spinner" aria-hidden="true"></span>
+      </button>
+      <div id="map-body" hidden>
+        <!-- The structure strip: one segment per section, as wide as its paragraphs. -->
+        <div id="map-strip" class="map-strip" role="group" aria-label="Article structure: jump to a section"></div>
+
+        <fieldset class="field map-levels">
+          <legend class="field-label">Support</legend>
+          <div class="segmented">
+            <label><input type="radio" name="map-level" value="1" aria-describedby="map-level-hint"><span>Skeleton</span></label>
+            <label><input type="radio" name="map-level" value="2" aria-describedby="map-level-hint"><span>Key sentences</span></label>
+            <label><input type="radio" name="map-level" value="3" aria-describedby="map-level-hint"><span>Backbone</span></label>
+          </div>
+          <p id="map-level-hint" class="hint"></p>
+        </fieldset>
+
+        <div class="field switch-field">
+          <button id="map-guess" class="switch" type="button" role="switch" aria-checked="false" aria-describedby="map-guess-hint">
+            <span class="switch-label">Guess the key sentence</span>
+            <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+          </button>
+          <p id="map-guess-hint" class="hint">Key sentences hide. Click the sentence you think matters most in a paragraph, and see if you're right.</p>
+          <p id="map-score" class="map-score" role="status"></p>
+        </div>
+
+        <h3 class="stage-title">Sections</h3>
+        <ol id="map-list" class="map-list" aria-label="Sections of the article"></ol>
+      </div>
+      <p id="map-status" class="status map-status" role="status"></p>
+    </section>
+
     <!-- ======== Study: pre-questions + quiz (built by study-panel.js) ======== -->
     <section class="card study" aria-labelledby="study-title">
       <h2 id="study-title">Study</h2>
@@ -306,5 +343,6 @@
   <script src="listen-panel.js"></script>
   <script src="keypoints-panel.js"></script>
   <script src="study-panel.js"></script>
+  <script src="map-panel.js"></script>
 </body>
 </html>

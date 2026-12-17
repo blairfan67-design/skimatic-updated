@@ -136,3 +136,89 @@ mark.scr-hl.scr-loading { animation: scr-pulse 0.9s ease-in-out infinite; }
   clip-path: inset(50%) !important;
   white-space: nowrap !important;
 }
+
+/* ---------- Article map (map.js): the article's skeleton in the margin ----------
+   Each section gets a rule beside its paragraphs and a small label above it, in the
+   reader's role colors. The rule's line style is the role's underline style, so the
+   roles can be told apart without color (WCAG 1.4.1). The rule sits 18px into the
+   margin, outside focus mode's own bar (reading.css, -10px). */
+.scr-sec[data-scr-sec-role="main"],       .scr-sec-label[data-scr-sec-role="main"]       { --scr-c: var(--scr-color-main); --scr-sec-style: solid; }
+.scr-sec[data-scr-sec-role="evidence"],   .scr-sec-label[data-scr-sec-role="evidence"]   { --scr-c: var(--scr-color-evidence); --scr-sec-style: dotted; }
+.scr-sec[data-scr-sec-role="background"], .scr-sec-label[data-scr-sec-role="background"] { --scr-c: var(--scr-color-background); --scr-sec-style: dashed; }
+.scr-sec[data-scr-sec-role="counter"],    .scr-sec-label[data-scr-sec-role="counter"]    { --scr-c: var(--scr-color-counter); --scr-sec-style: double; }
+
+.scr-sec { position: relative; }
+.scr-sec::before {
+  content: "";
+  position: absolute;
+  left: -18px;
+  top: 0.15em;
+  /* reach the next paragraph of the same section (map.js measures the gap) */
+  bottom: calc(-1 * var(--scr-sec-gap, 0px));
+  border-left: 4px var(--scr-sec-style, solid) color-mix(in srgb, var(--scr-c) 70%, var(--scr-ul-mix, #000));
+  pointer-events: none;
+}
+.scr-sec.scr-sec-last::before { bottom: 0.15em; }
+.scr-sec:not(.scr-sec-first)::before { top: 0; }
+/* Text that starts near the window's edge has no margin to draw in: make room. */
+.scr-sec.scr-sec-inset { padding-inline-start: 18px; }
+.scr-sec.scr-sec-inset::before { left: 0; }
+
+.scr-sec-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+  margin: 0.6em 0 0.25em;
+  font: 600 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  letter-spacing: 0.01em;
+  color: inherit;
+  opacity: 0.85;
+}
+.scr-sec-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--scr-c);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--scr-c) 60%, var(--scr-ul-mix, #000));
+  align-self: center;
+}
+.scr-sec-role {
+  font-weight: 500;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.7;
+}
+
+/* Skeleton level and guess mode: the key sentences are hidden (no wash, no line),
+   except in a paragraph whose answer has been shown. */
+html.scr-map-hide .scr-block:not(.scr-guess-right, .scr-guess-wrong) mark.scr-hl[data-scr-role] {
+  background-color: transparent;
+  text-decoration-line: none;
+  cursor: inherit;
+}
+
+/* Guess mode: paragraphs you can guess in. */
+html.scr-guess .scr-guessable { cursor: pointer; }
+html.scr-guess .scr-guessable:hover {
+  outline: 2px dashed color-mix(in srgb, currentColor 35%, transparent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+html.scr-guess .scr-guess-right::after,
+html.scr-guess .scr-guess-wrong::after {
+  display: inline-block;
+  margin-left: 0.5em;
+  padding: 0 0.45em;
+  border-radius: 999px;
+  font: 600 12px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+  vertical-align: 0.1em;
+}
+html.scr-guess .scr-guess-right::after { content: "✓ You found it"; background: #d9f2e3; color: #14532d; }
+html.scr-guess .scr-guess-wrong::after { content: "Key sentence shown"; background: #fde2e1; color: #7f1d1d; }
+
+@media print {
+  .scr-sec-label { display: none; }
+  .scr-sec::before { display: none; }
+}

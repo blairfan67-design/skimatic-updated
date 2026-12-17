@@ -416,6 +416,64 @@ and distraction, especially for ADHD readers).
   (a generation counter in study-panel.js), so one tab's questions never show while another tab
   is in front; background.js has kept them for their own tab.
 
+## Article map: the article's skeleton, with less or more support
+
+An "Article map" card between Key points and Study. It shows how the article is built
+(what each part does), so readers learn *where to look* in a text instead of reading
+every line or handing the text to an AI. Based on the semantic-chunking demo, in
+Skimatic's roles, colors and panel design.
+
+| Feature | Evidence | Notes |
+|---|---|---|
+| Text-structure overview | strong | Teaching readers to see a text's structure improves comprehension and recall (Meyer & Ray 2011; Hebert et al. 2016 meta-analysis) |
+| Fading support ("Support" levels) | moderate | Scaffolds that are withdrawn as readers improve (Wood, Bruner & Ross 1976; van de Pol et al. 2010) |
+| Guess the key sentence | moderate | Generating an answer before seeing it helps memory (generation effect, Slamecka & Graf 1978; Bertsch et al. 2007) |
+
+No points, streaks, timers or sounds: the score is one plain line.
+
+**Messages** (panel → background; only the side panel may send them):
+
+| type | payload | reply |
+|---|---|---|
+| `OUTLINE` | `{cachedOnly?: bool}` | `{title, paragraphs, sections: [{start_id, end_id, role, label, size}], mapped, total}`; with `cachedOnly`, `null` when this tab has no map yet (never calls the AI) |
+| `MAP_VIEW` | `{level: 1 \| 2 \| 3, guess: bool}` (checked; anything else is level 2, no guess) | forwarded (no injection): `{ok, level, guess, right, tried, total}` |
+| `MAP_STATE` | — | forwarded (no injection): `{ok, mapped: bool, level, guess, right, tried, total}` |
+
+Background → page: `APPLY_OUTLINE {sections}` (rebuilt and checked again by the page; roles
+become CSS selectors). Page → panel: `GUESS_STATE {right, tried, total}` after each guess.
+
+- background.js extracts the article (`EXTRACT`), sends it to `POST /outline` (one AI call; see
+  docs/API_CONTRACT.md), checks every field again and keeps the answer per tab + URL in
+  `chrome.storage.session`, like Study. A new page or closing the tab forgets it; so does Clear.
+- **Page** (`map.js`, styles in `content.css`): every paragraph of a section gets a 4px rule in
+  the margin, in the reader's role color, with the role's own line style (solid, dotted, dashed,
+  double), so roles never depend on color alone (WCAG 1.4.1). A small label (dot, label, role
+  name) sits above the first paragraph, outside the article's own text (`data-scr-ignore`, so
+  highlighting, read-aloud and the reading view never read it as article text). When the text
+  starts at the window's edge, the paragraph is indented to make room for the rule. The map is
+  redrawn when the reading view opens or closes, and hidden when printing.
+- **Support levels** (native radios, one Tab stop, arrow keys):
+  1. *Skeleton*: rules and labels only; key sentences are hidden (no wash, no underline, and
+     they stop being buttons for screen readers).
+  2. *Key sentences* (default): plus the highlights from "Highlight this article".
+  3. *Backbone*: plus every shown key sentence as its backbone, one at a time (one `/simplify`
+     call each, paced to stay under the 8-per-10-seconds limit). Leaving level 3 puts back only
+     the sentences it simplified (no AI call); ones the reader opened themselves stay.
+  Levels 2 and 3 and guessing need highlights; the hint under the levels says so.
+- **Guess the key sentence** (switch): key sentences hide; paragraphs that hold one get a dashed
+  outline on hover. A real click in such a paragraph is a guess (a link there does not navigate);
+  the paragraph then shows its key sentence with a badge, "✓ You found it" or "Key sentence
+  shown" (words, not just color), and the result is announced through `#scr-live`. The panel's
+  `#map-score` (`role=status`) reads "2 of 3 right · 4 paragraphs left". Turning the switch off
+  ends the round. **Known limit:** guessing is mouse/touch only for now; keyboard and
+  screen-reader users can use levels 1–3 and the section list, but not the game.
+- **Panel**: "Map this article" (busy state), then the structure strip (one button per section,
+  as wide as its paragraphs, accessible name "Section 2 of 6: Two stages of sleep, Main point")
+  and the section list (role swatch in the role's line style, label, role name). Both jump to
+  the section with `JUMP_TO_PARAGRAPH`. Errors use the hero's friendly messages in
+  `#map-status`. On a tab switch the panel asks `OUTLINE {cachedOnly}` and `MAP_STATE` and drops
+  late replies (generation counter), like Study.
+
 ## Voices (Listen card)
 
 The voice list comes from `chrome.tts.getVoices()`, the engine background.js speaks with, through
