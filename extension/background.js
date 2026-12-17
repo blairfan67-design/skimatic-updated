@@ -61,7 +61,7 @@ const activeTabId = async () => (await activeTab()).id;
 // ---------- Talking to the page ----------
 const CONTENT_SCRIPTS = [
   "lib/Readability.js", "shared/roles.js", "shared/reading-settings.js",
-  "highlight.js", "content.js", "reading.js", "speech.js",
+  "highlight.js", "content.js", "map.js", "reading.js", "speech.js",
 ];
 const CONTENT_CSS = ["content.css", "reading.css"];
 
@@ -236,6 +236,72 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.status === "loading") forgetStudy(tabId).catch(() => {}); // a new page
 });
 
+// ---------- Article map: the article's sections (POST /outline) ----------
+// One AI call per article, kept per tab like Study. A section is a run of
+// paragraphs (ids from EXTRACT) with a role and a short label; the page draws a
+// colored rule beside each one and the panel draws the structure strip.
+const outlineKey = (tabId) => `outline:${tabId}`;
+const MAX_SECTIONS = 40;
+
+// The backend validates already; we check the shape again, because the page uses
+// these ids to find paragraphs and the panel shows the labels (as text).
+function cleanOutline(result, paragraphs) {
+  const order = new Map(paragraphs.map((p, i) => [p.id, i]));
+  const sections = [];
+  let lastEnd = -1;
+  for (const s of Array.isArray(result && result.sections) ? result.sections : []) {
+    if (!s || !order.has(s.start_id) || !order.has(s.end_id) || !SCR_ROLE_KEYS.includes(s.role)) continue;
+    const from = order.get(s.start_id);
+    const to = order.get(s.end_id);
+    if (from > to || from <= lastEnd) continue; // backwards, or overlaps the one before
+    sections.push({
+      start_id: s.start_id,
+      end_id: s.end_id,
+      role: s.role,
+      label: cleanText(s.label, 48),
+      size: to - from + 1, // paragraphs in this section (the strip's segment width)
+    });
+    lastEnd = to;
+    if (sections.length === MAX_SECTIONS) break;
+  }
+  return sections;
+}
+
+// Only the fields the page needs, rebuilt from checked values.
+const pageSections = (sections) =>
+  sections.map(({ start_id, end_id, role, label }) => ({ start_id, end_id, role, label }));
+
+async function outlineActiveTab(msg) {
+  const tab = await activeTab();
+  const key = outlineKey(tab.id);
+  const url = (tab.url || "").split("#")[0];
+  const stored = (await chrome.storage.session.get(key))[key];
+  if (stored && url && stored.url === url) {
+    // The page may have lost its rules (the content script was re-injected): paint again.
+    await sendToTab(tab.id, { type: "APPLY_OUTLINE", sections: pageSections(stored.data.sections) },
+      { inject: false }).catch(() => {});
+    return { ...stored.data, cached: true };
+  }
+  if (msg.cachedOnly) return null;
+
+  const { title, paragraphs } = await extractArticle(tab.id);
+  const result = await callBackend("/outline", { paragraphs });
+  const sections = cleanOutline(result, paragraphs);
+  if (!sections.length) throw new Error("The AI didn't answer properly. Try again.");
+  const painted = await sendToTab(tab.id, { type: "APPLY_OUTLINE", sections: pageSections(sections) });
+  const data = { title, sections, paragraphs: paragraphs.length };
+  if (url) await chrome.storage.session.set({ [key]: { url, data } });
+  return { ...data, ...((painted && painted.data) || {}) };
+}
+
+async function forgetOutline(tabId) {
+  await chrome.storage.session.remove(outlineKey(tabId));
+}
+chrome.tabs.onRemoved.addListener((tabId) => { forgetOutline(tabId).catch(() => {}); });
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status === "loading") forgetOutline(tabId).catch(() => {}); // a new page
+});
+
 // ---------- Reading settings on every site (opt-in) ----------
 // Off by default: the page scripts only run where the user used Skimatic. A reader
 // who wants their reading settings applied everywhere turns this on in the panel,
@@ -308,6 +374,7 @@ const panelHandlers = {
   CLEAR: async () => {
     const tabId = await activeTabId();
     await forgetHighlights(tabId);
+    await forgetOutline(tabId);
     return sendToTab(tabId, { type: "CLEAR" }, { inject: false });
   },
   // Reading comfort (see docs/ACCESSIBILITY.md for the message shapes):
@@ -360,6 +427,18 @@ const panelHandlers = {
     if (!Number.isInteger(id) || id < 0 || id >= 200) throw new Error("Bad paragraph");
     return sendToTab(await activeTabId(), { type: "JUMP_TO_PARAGRAPH", paragraph_id: id }, { inject: false });
   },
+  // Article map (docs/ACCESSIBILITY.md, "Article map"). `cachedOnly`: never call the
+  // AI, just say what this tab already has (or null).
+  OUTLINE: (msg) => outlineActiveTab({ cachedOnly: msg.cachedOnly === true }),
+  // How much help the page gives: level 1 = rules and labels only, 2 = + key
+  // sentences, 3 = + every key sentence's backbone. `guess` hides the key sentences
+  // until the reader clicks the one they think it is.
+  MAP_VIEW: forward((m) => ({
+    type: "MAP_VIEW",
+    level: [1, 2, 3].includes(m.level) ? m.level : 2,
+    guess: m.guess === true,
+  }), { inject: false }),
+  MAP_STATE: forward(() => ({ type: "MAP_STATE" }), { inject: false }),
   AUTO_APPLY_STATE: async () => ({ on: await autoApplyOn() }),
   AUTO_APPLY: (msg) => setAutoApply(msg.on === true),
 };

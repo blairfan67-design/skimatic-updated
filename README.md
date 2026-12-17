@@ -32,6 +32,7 @@ The plan and who-does-what is in [docs/ROADMAP.md](docs/ROADMAP.md).
   - Focus mode dims the other paragraphs; move with the mouse or J / K (Alt+Shift+F).
   - Highlight density: all 4 roles, main + evidence, or main only.
 - **Study** (side panel): before reading, 3 questions to keep in mind (with a hidden "Where?" that jumps to the answer's paragraph); after reading, a calm 5-question multiple-choice quiz with explanations, "Show in article", "Review missed" and "Try again". One AI call per article, remembered for that tab.
+- **Article map** (side panel): the article's skeleton, from one AI call. Each section gets a rule in the margin (your role color + its own line style) and a short label; a structure strip and a section list jump to each part. *Support* fades from Skeleton (labels only) to Key sentences to Backbone, and *Guess the key sentence* hides the highlights so you find them yourself first.
 - **Listen**: reads the highlighted sentences, or the whole article, aloud one sentence at a time, with speed and voice controls. The voice list hides novelty voices (Bubbles, Zarvox, …), keeps a few natural ones and defaults to "Auto (best available)".
 - **Frosted-glass panel**: a calm, translucent look, light and dark, with an opaque high-contrast fallback.
 - **Progress**: "4 of 12 key points seen · about 6 min left".

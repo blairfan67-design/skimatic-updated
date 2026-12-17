@@ -7,7 +7,8 @@
 //   sidepanel.html?state=error    -> server ok, but the page isn't an article
 //
 // It also fakes the "Reading comfort" messages (READER, SPEAK, SPEECH_CONTROL,
-// GET_PAGE_STATE, JUMP_TO), the Study card (STUDY, JUMP_TO_PARAGRAPH), chrome.tts
+// GET_PAGE_STATE, JUMP_TO), the Study card (STUDY, JUMP_TO_PARAGRAPH), the Article
+// map (OUTLINE, MAP_VIEW, MAP_STATE, GUESS_STATE events), chrome.tts
 // voices (a Mac-like list with novelty voices, to see the filter) and sends fake page -> panel events (SPEECH_STATE, PROGRESS
 // with seenIds / currentId, READER_STATE, HIGHLIGHTS_STATE) to chrome.runtime.onMessage
 // listeners. Settings are kept in localStorage
@@ -187,6 +188,16 @@
     sendSpeech();
   }
 
+  // Sections of the fake article, as background.js returns them (with size).
+  const fakeSections = [
+    { start_id: 0, end_id: 1, role: "background", label: "Do invertebrates sleep?", size: 2 },
+    { start_id: 2, end_id: 3, role: "main", label: "Two stages of sleep", size: 2 },
+    { start_id: 4, end_id: 7, role: "evidence", label: "Color bursts in the lab", size: 4 },
+    { start_id: 8, end_id: 9, role: "background", label: "A brain in the arms", size: 2 },
+    { start_id: 10, end_id: 11, role: "counter", label: "Reflex, not dreams?", size: 2 },
+    { start_id: 12, end_id: 13, role: "main", label: "Sleep evolved twice", size: 2 },
+  ];
+
   const handlers = {
     HEALTH: async () => {
       await wait(400);
@@ -217,6 +228,7 @@
     },
     CLEAR: async () => {
       page.analyzed = false;
+      page.outline = null; // like background.js: Clear forgets the article map too
       clearInterval(scrollTimer);
       page.seen.clear();
       page.jumped = null;
@@ -275,6 +287,34 @@
       console.log("[preview] page scrolled to paragraph", id);
       return { ok: true };
     },
+
+    // ---- Article map ----
+    // Like background.js: one outline per "tab", so cachedOnly never "calls the AI".
+    OUTLINE: async (msg) => {
+      if (page.outline) return clone(page.outline);
+      if (msg.cachedOnly) return null;
+      await wait(1100);
+      if (state === "offline") throw new Error("Failed to fetch");
+      if (state === "error") throw new Error("Couldn't find an article on this page.");
+      page.outline = { title: "Preview", paragraphs: FAKE_PARAGRAPHS, mapped: fakeSections.length, total: fakeSections.length, sections: clone(fakeSections) };
+      page.map = { level: 2, guess: false, right: 0, tried: 0, total: 0 };
+      return clone(page.outline);
+    },
+    MAP_VIEW: async (msg) => {
+      if (!page.outline) return { ok: false, error: "Map the article first." };
+      const level = [1, 2, 3].includes(msg.level) ? msg.level : 2;
+      const guess = msg.guess === true;
+      const total = page.analyzed ? 9 : 0; // paragraphs that hold a key sentence
+      if (guess && !page.map.guess) {
+        page.map = { level, guess, right: 0, tried: 0, total };
+        if (total) { // a few fake guesses, so the score line can be seen
+          setTimeout(() => { page.map.tried = 1; page.map.right = 1; emit({ type: "GUESS_STATE", ...page.map }); }, 1500);
+          setTimeout(() => { page.map.tried = 2; emit({ type: "GUESS_STATE", ...page.map }); }, 3000);
+        }
+      } else page.map = { ...page.map, level, guess, total };
+      return { ok: true, ...page.map };
+    },
+    MAP_STATE: async () => (page.outline ? { ok: true, mapped: page.outline.mapped, ...page.map } : { ok: true, mapped: 0, level: 2, guess: false }),
 
     // ---- Reading comfort (replies are shaped like the page's replies) ----
     READER: async (msg) => {

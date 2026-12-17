@@ -124,3 +124,46 @@ Errors (`{"detail": "<one plain sentence>"}`), the same as `/analyze`:
 | 429 | too many uncached `/study` requests from this IP (3 a minute, 20 an hour) |
 | 503 | the AI's daily or per-minute limit is used up |
 | 502 | the AI failed, or its answer had fewer than 2 usable quiz questions ("The AI didn't answer properly. Try again.") |
+
+## `POST /outline`
+
+The article's skeleton for the "Article map": runs of consecutive paragraphs that do one
+job, each with a role and a short label. **One Gemini call per article**, cached.
+
+Request: the same shape and limits as `/analyze` (1–200 paragraphs, at most 60,000
+characters in total).
+
+```json
+{ "paragraphs": [ { "id": 0, "text": "Full text of paragraph 0..." } ] }
+```
+
+Response:
+
+```json
+{
+  "sections": [
+    { "start_id": 0, "end_id": 1, "role": "background", "label": "Do invertebrates sleep?" },
+    { "start_id": 2, "end_id": 3, "role": "main", "label": "Two stages of sleep" }
+  ]
+}
+```
+
+- Sections are in article order and never overlap; `start_id ≤ end_id`, both ids sent in
+  the request. A section covers every paragraph from `start_id` to `end_id` in send order.
+- `role` is one of the four roles above (what the section does for the argument).
+- `label` is 2–5 words in the article's language, plain text (≤ 48 characters; show it
+  with `textContent`).
+- At most 40 sections. The server drops malformed sections (unknown ids, unknown role,
+  end before start), keeps the earlier one when two overlap, strips HTML from labels,
+  and never passes on extra fields. Paragraphs no section covers are allowed.
+
+Errors (`{"detail": "<one plain sentence>"}`), the same as `/study`:
+
+| status | when |
+|---|---|
+| 400 | no paragraphs, or only blank ones |
+| 413 | more than 200 paragraphs, more than 60,000 characters, or a body over 1 MB |
+| 422 | the request isn't in the expected format |
+| 429 | too many uncached `/outline` requests from this IP (3 a minute, 20 an hour) |
+| 503 | the AI's daily or per-minute limit is used up |
+| 502 | the AI failed, or its answer had no usable section ("The AI didn't answer properly. Try again.") |

@@ -273,6 +273,28 @@ def mock_study(paragraphs) -> dict:
     return {"prequestions": prequestions, "quiz": quiz}
 
 
+# --- mock /outline -----------------------------------------------------------
+
+# Roles for the mock sections, in a believable order: set-up, claim, support, caveat.
+_MOCK_OUTLINE_ROLES = ["background", "main", "evidence", "evidence", "counter", "main"]
+
+
+def mock_outline(paragraphs) -> dict:
+    """Fake but well-formed /outline answer: sections of two paragraphs (the last one
+    may have one), labelled with the first section paragraph's key term."""
+    sections = []
+    for n, i in enumerate(range(0, len(paragraphs), 2)):
+        group = paragraphs[i:i + 2]
+        terms = _key_terms(group[0].text)
+        sections.append({
+            "start_id": group[0].id,
+            "end_id": group[-1].id,
+            "role": _MOCK_OUTLINE_ROLES[n % len(_MOCK_OUTLINE_ROLES)],
+            "label": f"About {terms[0].lower()}" if terms else f"Part {n + 1}",
+        })
+    return {"sections": sections}
+
+
 async def analyze(paragraphs) -> dict:
     if MOCK:
         return mock_analyze(paragraphs)
@@ -293,4 +315,12 @@ async def study(paragraphs) -> dict:
     if MOCK:
         return mock_study(paragraphs)
     prompt = prompts.STUDY_PROMPT.format(paragraphs=prompts.format_paragraphs(paragraphs))
+    return await ask_json(prompt)
+
+
+async def outline(paragraphs) -> dict:
+    """Sections (runs of paragraphs with a role and a label): ONE Gemini call (or a mock)."""
+    if MOCK:
+        return mock_outline(paragraphs)
+    prompt = prompts.OUTLINE_PROMPT.format(paragraphs=prompts.format_paragraphs(paragraphs))
     return await ask_json(prompt)
