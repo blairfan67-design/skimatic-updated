@@ -3,6 +3,6 @@
 # To upgrade: change a version, run pytest, then commit.
 fastapi==0.163.0
 uvicorn[standard]==0.54.0
-google-genai==3.3.0
+openai==3.74.1
 python-dotenv==1.2.4
 pydantic==2.14.3

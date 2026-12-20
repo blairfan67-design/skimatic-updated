@@ -9,7 +9,7 @@ skeleton with the real thing, and the pieces fit because they all follow
  Side panel ──► background.js ──► content.js (Readability: get paragraphs)
  (UI)            (Extension)        │
                     │               ▼
-                    └──► backend /analyze ──► Gemini        (Backend)
+                    └──► backend /analyze ──► OpenAI        (Backend)
                     ◄── highlights ◄──┘
                     └──► content.js highlight.js paints colors
 ```
@@ -31,11 +31,11 @@ skeleton with the real thing, and the pieces fit because they all follow
 ### Backend — `backend/`
 | Order | Task | Where |
 |---|---|---|
-| 1 | Get a Gemini key (aistudio.google.com/apikey), put it in `backend/.env`. Restart server; `/health` should say `"mock": false`. | `.env` |
+| 1 | Get an OpenAI key (platform.openai.com/api-keys), put it in `backend/.env`. Restart server; `/health` should say `"mock": false`. | `.env` |
 | 2 | Replace the 3 sample paragraphs with 10–15 real ones (news, opinion, science). | `test_paragraphs.txt` |
 | 3 | Run `python prompt_lab.py`, tweak the prompt, re-run. Goal: almost all `OK`, sensible roles. Log each try. | `prompts.py`, `docs/PROMPT_NOTES.md` |
 | 4 | Same for `--simplify "some long sentence"`. | `prompts.py` |
-| 5 | Deploy to Render (`render.yaml` is ready: New → Blueprint) and set `GEMINI_API_KEY` there. Send the URL to the extension person. | `render.yaml` |
+| 5 | Deploy to Render (`render.yaml` is ready: New → Blueprint) and set `OPENAI_API_KEY` there. Send the URL to the extension person. | `render.yaml` |
 | 6 | Later: long articles. Split into batches of ~20 paragraphs and run them in parallel if one call is slow or truncated. | `llm.py` |
 
 Already done for you: FastAPI app, `/health`, CORS, `/analyze`, `/simplify`, filtering

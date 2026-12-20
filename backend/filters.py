@@ -1,4 +1,4 @@
-"""Clean up what Gemini returns before it reaches the extension.
+"""Clean up what OpenAI returns before it reaches the extension.
 
 The extension finds sentences on the page by exact text match. Anything we
 return that isn't copied word for word silently never shows up, so every
@@ -53,7 +53,7 @@ def as_paragraph_id(pid):
     if isinstance(pid, float) and pid.is_integer():
         return int(pid)
     # Only ASCII 0-9: str.isdigit() also accepts superscripts like "²",
-    # which int() then rejects with a crash after the Gemini call is spent.
+    # which int() then rejects with a crash after the OpenAI call is spent.
     if isinstance(pid, str) and re.fullmatch(r"[0-9]+", pid.strip()):
         return int(pid.strip())
     return None
@@ -122,7 +122,7 @@ def clean_core(raw: list, sentence: str) -> list[str]:
 # ---------------------------------------------------------------------------
 # These are AI-written questions, not copied sentences, so there is no exact
 # match to check. Instead every field is checked for shape and size, and
-# anything odd is dropped (never a crash: the Gemini call is already spent).
+# anything odd is dropped (never a crash: the OpenAI call is already spent).
 
 MAX_PREQUESTIONS = 3
 MAX_QUIZ = 5

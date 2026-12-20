@@ -52,17 +52,19 @@ def test_normal_requests_still_work_under_the_cap():
 # --- Security gate item 4 ---------------------------------------------------
 
 def test_config_errors_do_not_name_settings_or_paths(monkeypatch, caplog):
-    from google.genai import errors
+    import httpx
+    import openai
 
     async def bad_key(_):
-        raise errors.ClientError(400, {"error": {"code": 400, "message": "API key not valid.",
-                                                 "status": "INVALID_ARGUMENT"}})
+        response = httpx.Response(401, request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"))
+        raise openai.AuthenticationError("Incorrect API key provided.", response=response,
+                                         body={"message": "Incorrect API key provided.", "code": "invalid_api_key"})
     monkeypatch.setattr(main.llm, "analyze", bad_key)
     r = client.post("/analyze", json={"paragraphs": [{"id": 0, "text": "A sentence long enough to send."}]})
     assert r.status_code == 502
-    for leak in ("GEMINI", ".env", "backend/", "INVALID_ARGUMENT"):
+    for leak in ("OPENAI", ".env", "backend/", "invalid_api_key"):
         assert leak not in r.text
-    assert "GEMINI_API_KEY" in caplog.text  # the team still sees the hint in the log
+    assert "OPENAI_API_KEY" in caplog.text  # the team still sees the hint in the log
 
 
 def test_api_docs_are_off_by_default():
@@ -116,7 +118,7 @@ def article(i):
     return {"paragraphs": [{"id": 0, "text": f"Different article number {i} with enough words."}]}
 
 
-def test_analyze_burst_is_stopped_before_gemini(limits_on, monkeypatch):
+def test_analyze_burst_is_stopped_before_ai(limits_on, monkeypatch):
     calls = []
     real = main.llm.analyze
 
@@ -126,13 +128,13 @@ def test_analyze_burst_is_stopped_before_gemini(limits_on, monkeypatch):
     monkeypatch.setattr(main.llm, "analyze", counting)
     codes = [client.post("/analyze", json=article(i)).status_code for i in range(10)]
     assert codes[:5] == [200] * 5 and set(codes[5:]) == {429}
-    assert len(calls) == 5  # the blocked ones never reached Gemini
+    assert len(calls) == 5  # the blocked ones never reached the AI
     r = client.post("/analyze", json=article(99))
     assert r.json()["detail"] == ratelimit.TOO_FAST and r.headers["retry-after"] == "60"
 
 
 def test_cached_article_does_not_count(limits_on):
-    for _ in range(10):  # the same article again and again: only the first is a Gemini call
+    for _ in range(10):  # the same article again and again: only the first is an AI call
         assert client.post("/analyze", json=article(1)).status_code == 200
 
 

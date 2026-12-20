@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 from fastapi.testclient import TestClient
-from google.genai import errors
+import openai
 
 import filters
 import llm
@@ -14,10 +14,14 @@ from main import Paragraph
 client = TestClient(main.app)
 
 
-def gemini_error(code, status, message):
-    """A real google-genai exception, like the ones Gemini raises."""
-    cls = errors.ServerError if code >= 500 else errors.ClientError
-    return cls(code, {"error": {"code": code, "status": status, "message": message}})
+def openai_error(status, code, message):
+    """A real openai exception, like the ones the OpenAI API raises."""
+    import httpx
+    import openai
+    cls = {401: openai.AuthenticationError, 404: openai.NotFoundError, 429: openai.RateLimitError}.get(
+        status, openai.InternalServerError if status >= 500 else openai.BadRequestError)
+    response = httpx.Response(status, request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"))
+    return cls(message, response=response, body={"message": message, "code": code})
 
 
 class Counter:
@@ -162,7 +166,7 @@ def run_ask_json(monkeypatch, outcomes):
 
 
 @pytest.mark.parametrize("first_error", [
-    gemini_error(503, "UNAVAILABLE", "overloaded"),
+    openai_error(503, None, "overloaded"),
     asyncio.TimeoutError(),
 ])
 def test_retry_once_on_transient_error(monkeypatch, first_error):
@@ -171,20 +175,20 @@ def test_retry_once_on_transient_error(monkeypatch, first_error):
     assert len(calls) == 2
 
 
-DAILY_429 = gemini_error(429, "RESOURCE_EXHAUSTED",
-                         "Quota exceeded. quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier")
-MINUTE_429 = gemini_error(429, "RESOURCE_EXHAUSTED",
-                          "Quota exceeded. quotaId: GenerateRequestsPerMinutePerProjectPerModel-FreeTier")
+DAILY_429 = openai_error(429, "insufficient_quota",
+                         "You exceeded your current quota, please check your plan and billing details.")
+MINUTE_429 = openai_error(429, "rate_limit_exceeded",
+                          "Rate limit reached for requests per min (RPM).")
 
 
 @pytest.mark.parametrize("error", [
-    gemini_error(400, "INVALID_ARGUMENT", "API key not valid. Please pass a valid API key."),
-    gemini_error(404, "NOT_FOUND", "models/nope is not found"),
+    openai_error(401, "invalid_api_key", "Incorrect API key provided."),
+    openai_error(404, "model_not_found", "The model `nope` does not exist."),
     DAILY_429,  # the daily quota can't come back within a second
-    MINUTE_429,  # Gemini asks for ~40 s; a quick retry would just fail again
+    MINUTE_429,  # the per-minute limit needs longer than our pause; a quick retry would just fail again
 ])
 def test_no_retry_on_permanent_error(monkeypatch, error):
-    with pytest.raises(errors.ClientError):
+    with pytest.raises(openai.APIStatusError):
         run_ask_json(monkeypatch, [error, '{"ok": true}'])
 
 
@@ -194,8 +198,8 @@ def test_429_kinds_are_told_apart():
 
 
 def test_only_one_retry(monkeypatch):
-    err = gemini_error(503, "UNAVAILABLE", "overloaded")
-    with pytest.raises(errors.ServerError):
+    err = openai_error(503, None, "overloaded")
+    with pytest.raises(openai.InternalServerError):
         run_ask_json(monkeypatch, [err, err, '{"ok": true}'])
 
 
@@ -466,8 +470,8 @@ def test_simplify_endpoint_filters(monkeypatch):
 @pytest.mark.parametrize("error, status, words", [
     (DAILY_429, 503, "daily limit"),
     (MINUTE_429, 503, "Wait a minute"),
-    (gemini_error(400, "INVALID_ARGUMENT", "API key not valid."), 502, "isn't available right now"),
-    (gemini_error(404, "NOT_FOUND", "models/gemini-x is not found"), 502, "isn't available right now"),
+    (openai_error(401, "invalid_api_key", "Incorrect API key provided."), 502, "isn't available right now"),
+    (openai_error(404, "model_not_found", "The model `gpt-x` does not exist."), 502, "isn't available right now"),
     (ValueError("Expecting value: line 1 column 1"), 502, "didn't answer properly"),
 ])
 def test_errors_become_human_messages(monkeypatch, error, status, words):
@@ -480,7 +484,7 @@ def test_errors_become_human_messages(monkeypatch, error, status, words):
         assert r.status_code == status
         detail = r.json()["detail"]
         assert words in detail
-        assert "Expecting" not in detail and "models/" not in detail  # no internals leak
+        assert "Expecting" not in detail and "model" not in detail.lower()  # no internals leak
 
 
 def test_health_has_model():
@@ -510,7 +514,7 @@ def test_prompt_lab_scores_run(capsys):
     {"highlights": "none"},
 ])
 def test_prompt_lab_survives_odd_replies(monkeypatch, capsys, reply):
-    # The Gemini call is already spent by then: print a score, don't crash.
+    # The AI call is already spent by then: print a score, don't crash.
     import json
 
     import prompt_lab

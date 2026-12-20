@@ -68,7 +68,7 @@ The extension bolds these and fades everything else.
 ## `POST /study`
 
 Active recall for one article: questions to think about **before** reading and a
-short multiple-choice quiz to check memory **after** reading. **One Gemini call per
+short multiple-choice quiz to check memory **after** reading. **One AI call per
 article**, cached, so studying the same article again is free.
 
 Request: the same shape and limits as `/analyze` (1–200 paragraphs, at most 60,000

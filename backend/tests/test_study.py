@@ -5,7 +5,6 @@ import logging
 
 import pytest
 from fastapi.testclient import TestClient
-from google.genai import errors
 
 import filters
 import llm
@@ -313,16 +312,21 @@ def test_one_giant_first_paragraph_is_cut_not_skipped(monkeypatch):
     assert [len(p.text) for p in fake.calls[0]] == [main.STUDY_MAX_CHARS]
 
 
-def gemini_error(code, status, message):
-    cls = errors.ServerError if code >= 500 else errors.ClientError
-    return cls(code, {"error": {"code": code, "status": status, "message": message}})
+def openai_error(status, code, message):
+    """A real openai exception, like the ones the OpenAI API raises."""
+    import httpx
+    import openai
+    cls = {401: openai.AuthenticationError, 404: openai.NotFoundError, 429: openai.RateLimitError}.get(
+        status, openai.InternalServerError if status >= 500 else openai.BadRequestError)
+    response = httpx.Response(status, request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"))
+    return cls(message, response=response, body={"message": message, "code": code})
 
 
 @pytest.mark.parametrize("error,status,words", [
-    (gemini_error(429, "RESOURCE_EXHAUSTED", "GenerateRequestsPerDayPerProjectPerModel-FreeTier"),
+    (openai_error(429, "insufficient_quota", "You exceeded your current quota."),
      503, "daily limit"),
-    (gemini_error(429, "RESOURCE_EXHAUSTED", "per minute"), 503, "Wait a minute"),
-    (gemini_error(400, "INVALID_ARGUMENT", "API key not valid"), 502, "isn't available"),
+    (openai_error(429, "rate_limit_exceeded", "Rate limit reached for requests per min."), 503, "Wait a minute"),
+    (openai_error(401, "invalid_api_key", "Incorrect API key provided."), 502, "isn't available"),
     (ValueError("Expecting value"), 502, "didn't answer properly"),
 ])
 def test_ai_errors_become_human_messages(monkeypatch, error, status, words):
@@ -389,7 +393,7 @@ def article(i):
     return body([{"id": 0, "text": f"Article number {i} talks about city trees and summer heat."}])
 
 
-def test_study_burst_is_stopped_before_gemini(limits_on, monkeypatch):
+def test_study_burst_is_stopped_before_ai(limits_on, monkeypatch):
     fake = Counter({"quiz": [quiz_item("A?", pid=0), quiz_item("B?", pid=0)]})
     monkeypatch.setattr(main.llm, "study", fake)
     codes = [client.post("/study", json=article(i)).status_code for i in range(5)]

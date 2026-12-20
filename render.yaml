@@ -1,4 +1,4 @@
-# Render blueprint: New + > Blueprint > pick this repo. Then set GEMINI_API_KEY in the dashboard.
+# Render blueprint: New + > Blueprint > pick this repo. Then set OPENAI_API_KEY in the dashboard.
 services:
   - type: web
     name: skimatic-api
@@ -9,16 +9,16 @@ services:
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --no-server-header
     healthCheckPath: /health
     envVars:
-      - key: GEMINI_API_KEY
+      - key: OPENAI_API_KEY
         sync: false
-      - key: GEMINI_MODEL
-        value: gemini-3.6-flash
+      - key: OPENAI_MODEL
+        value: gpt-5.4-mini
       # Optional: your extension's id from chrome://extensions, so only it may call the API (CORS)
       - key: EXTENSION_ID
         sync: false
       # Render's proxy sits in front of us: read the visitor's real IP for rate limits
       - key: TRUST_PROXY
         value: "1"
-      # Optional cap on Gemini calls per day for the whole server (empty = no cap)
+      # Optional cap on AI calls per day for the whole server (empty = no cap)
       - key: DAILY_AI_BUDGET
         sync: false

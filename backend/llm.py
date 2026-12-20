@@ -1,4 +1,4 @@
-"""Talks to Gemini (the "chef"). Falls back to fake results in mock mode."""
+"""Talks to OpenAI (ChatGPT, the "chef"). Falls back to fake results in mock mode."""
 
 import asyncio
 import json
@@ -14,13 +14,16 @@ load_dotenv()
 
 log = logging.getLogger("skimatic.llm")
 
-API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-MODEL = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.6-flash"
+API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+MODEL = os.getenv("OPENAI_MODEL", "").strip() or "gpt-5.4-mini"
+# How hard a reasoning model (gpt-5*, o*) thinks. "low" keeps answers fast and cheap;
+# this job is picking sentences, not solving puzzles. Ignored for other models.
+REASONING_EFFORT = os.getenv("OPENAI_REASONING_EFFORT", "").strip() or "low"
 MOCK = os.getenv("MOCK_LLM", "").strip() == "1" or not API_KEY
 
 ROLES = ("main", "evidence", "background", "counter")
 
-# One Gemini call may take this long before we give up on it (seconds).
+# One OpenAI call may take this long before we give up on it (seconds).
 TIMEOUT_SECONDS = 60
 # Wait this long before the single retry. Tests set it to 0.
 RETRY_DELAY_SECONDS = 1.5
@@ -31,24 +34,32 @@ _client = None
 def _get_client():
     global _client
     if _client is None:
-        from google import genai
+        from openai import AsyncOpenAI
 
-        _client = genai.Client(api_key=API_KEY)
+        # max_retries=0: ask_json does its own single retry (see is_transient).
+        _client = AsyncOpenAI(api_key=API_KEY, max_retries=0, timeout=TIMEOUT_SECONDS)
     return _client
-
-
 # ---------------------------------------------------------------------------
-# Sorting Gemini errors into a few kinds we can act on
+# Sorting OpenAI errors into a few kinds we can act on
 # ---------------------------------------------------------------------------
+
+def _status(exc: Exception):
+    """HTTP status of an API error: .status_code (openai), or an int .code."""
+    status = getattr(exc, "status_code", None)
+    if status is None and isinstance(getattr(exc, "code", None), int):
+        status = exc.code
+    return status
+
 
 def describe(exc: Exception) -> str:
-    """A log-safe description of an error: its type, HTTP code and status only.
+    """A log-safe description of an error: its type, HTTP status and error code only.
 
     Security gate 7.1: an error MESSAGE could quote the request, i.e. article
     text, and Render keeps logs. So we never log the message itself.
-    e.g. "ClientError 400 INVALID_ARGUMENT".
+    e.g. "AuthenticationError 401 invalid_api_key".
     """
-    parts = [type(exc).__name__, getattr(exc, "code", None), getattr(exc, "status", None)]
+    code = getattr(exc, "code", None)
+    parts = [type(exc).__name__, _status(exc), code if isinstance(code, str) else None]
     return " ".join(str(p) for p in parts if p not in (None, ""))
 
 
@@ -56,42 +67,43 @@ def error_kind(exc: Exception) -> str:
     """Put an exception into one bucket: quota, rate_limit, bad_key, bad_model,
     timeout, server or other.
 
-    Both quota and rate_limit are HTTP 429. Gemini names the exhausted quota in
-    the error text: "GenerateRequestsPerDayPerProjectPerModel-FreeTier" means the
-    ~20-a-day free quota is gone (quota); anything else is the per-minute limit
-    (rate_limit), which clears by itself after about a minute.
+    Both quota and rate_limit are HTTP 429. OpenAI marks a used-up balance with
+    the error code "insufficient_quota" ("You exceeded your current quota"):
+    that won't come back until you add credit (quota). Anything else is the
+    per-minute limit (rate_limit), which clears by itself.
 
-    google-genai raises errors.APIError with .code (HTTP status) and .status
-    (e.g. "RESOURCE_EXHAUSTED"). We read them with getattr so this also works
+    The openai library raises APIStatusError subclasses with .status_code and
+    .code (e.g. "invalid_api_key"). We read them with getattr so this also works
     for fake errors in tests and doesn't crash on plain exceptions.
     """
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
         return "timeout"
-    if type(exc).__name__ in ("ReadTimeout", "ConnectTimeout", "TimeoutException"):
-        return "timeout"  # httpx timeouts, without importing httpx here
+    name = type(exc).__name__
+    if name in ("APITimeoutError", "ReadTimeout", "ConnectTimeout", "TimeoutException"):
+        return "timeout"
+    if name == "APIConnectionError":
+        return "server"  # network blip on the way to OpenAI: worth one retry
 
-    code = getattr(exc, "code", None)
-    status = str(getattr(exc, "status", "") or "").upper()
+    status = _status(exc)
+    code = str(getattr(exc, "code", "") or "").lower()
     text = str(exc).lower()
 
-    if code == 429 or "RESOURCE_EXHAUSTED" in status:
-        return "quota" if "perday" in text else "rate_limit"
-    # Google answers a wrong key with 400 "API key not valid" (or 401/403).
-    if code in (401, 403) or "api key" in text or "api_key_invalid" in text:
+    if status == 429:
+        return "quota" if code == "insufficient_quota" or "current quota" in text else "rate_limit"
+    if status in (401, 403) or code == "invalid_api_key" or "api key" in text:
         return "bad_key"
-    if code == 404 or status == "NOT_FOUND":
+    if status == 404 or code == "model_not_found":
         return "bad_model"
-    if isinstance(code, int) and 500 <= code < 600:
+    if isinstance(status, int) and 500 <= status < 600:
         return "server"
     return "other"
 
 
 def is_transient(exc: Exception) -> bool:
-    """Worth one retry? Only timeouts and Google-side 5xx.
+    """Worth one retry? Only timeouts, network errors and OpenAI-side 5xx.
 
-    Never a 429: a used-up daily quota can't recover, and the per-minute limit
-    asks us to wait ~40 s, far longer than our short pause. Retrying either one
-    would just spend another call from the daily quota.
+    Never a 429: a used-up balance can't recover, and the per-minute limit
+    needs longer than our short pause. Retrying either one would just fail again.
     """
     return error_kind(exc) in ("timeout", "server")
 
@@ -100,37 +112,43 @@ def is_transient(exc: Exception) -> bool:
 # The actual call
 # ---------------------------------------------------------------------------
 
-async def _generate(prompt: str) -> str:
-    """One raw Gemini request. Returns the reply text. Tests replace this function."""
-    from google.genai import types
+def _is_reasoning_model(model: str) -> bool:
+    return model.startswith(("gpt-5", "o1", "o3", "o4"))
 
+
+async def _generate(prompt: str) -> str:
+    """One raw OpenAI request. Returns the reply text. Tests replace this function."""
+    kwargs = {}
+    if _is_reasoning_model(MODEL):
+        kwargs["reasoning_effort"] = REASONING_EFFORT  # these models only allow the default temperature
+    else:
+        kwargs["temperature"] = 0.2
     resp = await asyncio.wait_for(
-        _get_client().aio.models.generate_content(
+        _get_client().chat.completions.create(
             model=MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.2,
-            ),
+            messages=[{"role": "user", "content": prompt}],
+            # JSON mode: the reply is always one valid JSON object (our prompts say "JSON").
+            response_format={"type": "json_object"},
+            **kwargs,
         ),
         timeout=TIMEOUT_SECONDS,
     )
-    return resp.text
+    return resp.choices[0].message.content or ""
 
 
 async def ask_json(prompt: str) -> dict:
-    """Send one prompt to Gemini and parse its JSON reply.
+    """Send one prompt to OpenAI and parse its JSON reply.
 
     Retries once after a short pause if the failure looks temporary (timeout,
     5xx). Never retries a 429, a bad key or a missing model: those would fail
-    the same way. Only one retry, because the free tier allows ~20 requests a day.
+    the same way. Only one retry, because every call costs money.
     """
     try:
         text = await _generate(prompt)
     except Exception as e:
         if not is_transient(e):
             raise
-        log.warning("Gemini call failed (%s: %s), retrying once", error_kind(e), describe(e))
+        log.warning("OpenAI call failed (%s: %s), retrying once", error_kind(e), describe(e))
         await asyncio.sleep(RETRY_DELAY_SECONDS)
         text = await _generate(prompt)
     return json.loads(text)
@@ -289,7 +307,7 @@ async def simplify(sentence: str) -> dict:
 
 
 async def study(paragraphs) -> dict:
-    """Pre-questions and a quiz for one article: ONE Gemini call (or a mock answer)."""
+    """Pre-questions and a quiz for one article: ONE OpenAI call (or a mock answer)."""
     if MOCK:
         return mock_study(paragraphs)
     prompt = prompts.STUDY_PROMPT.format(paragraphs=prompts.format_paragraphs(paragraphs))

@@ -5,14 +5,14 @@ its backbone (who did what to what) and fade the extra details. Built at HackUMa
 
 ```
 extension/  Chrome extension (Manifest V3): content script, side panel, background worker
-backend/    FastAPI server that asks Gemini to pick + label key sentences
+backend/    FastAPI server that asks OpenAI (ChatGPT) to pick + label key sentences
 testing/    Local test article + manual test plan
 docs/       API contract (read this first!), roadmap, prompt notes
 ```
 
 **How it fits together:** side panel button → `background.js` asks the page's
 `content.js` to extract the article (Readability.js) → `background.js` POSTs the
-paragraphs to the backend `/analyze` → Gemini picks sentences → `content.js`
+paragraphs to the backend `/analyze` → OpenAI picks sentences → `content.js`
 paints them with `highlight.js`. Clicking a highlight calls `/simplify`. The Study card
 calls `/study` (questions before reading, a quiz after) the same way.
 
@@ -47,7 +47,7 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt   # server + test tools (Render installs requirements.txt only)
-cp .env.example .env               # then paste your GEMINI_API_KEY into .env
+cp .env.example .env               # then paste your OPENAI_API_KEY into .env
 uvicorn main:app --reload --port 8000
 ```
 
@@ -68,7 +68,7 @@ not change. Status and open items: [backend/HANDOFF.md](backend/HANDOFF.md).
 
 - Run: see "Run the backend" above. Without a key it runs in mock mode.
 - Tests: `cd backend && python -m pytest -q` (no key needed).
-- Score the prompts: `python prompt_lab.py --score` (1 Gemini call) and
+- Score the prompts: `python prompt_lab.py --score` (1 AI call) and
   `python prompt_lab.py --score-simplify` (5 calls). Add `MOCK_LLM=1` to try them for free.
 - `backend/standalone/` is Aarya's earlier prototype with a **different** API. It is
   kept for reference only; the extension does not use it.
@@ -113,7 +113,7 @@ http://localhost:5500/article.html.
   made by scripts and look-alike `<mark>`s made by the page are ignored.
 - Extension pages have a strict CSP (`script-src 'self'`, no inline styles, `connect-src` = backend).
 - Fonts are web-accessible with `use_dynamic_url`, so sites can't probe for Skimatic.
-- No API keys or secrets in the extension; the backend keeps the Gemini key.
+- No API keys or secrets in the extension; the backend keeps the OpenAI key.
 
 Security + regression tests (real Chromium; start the backend with `MOCK_LLM=1` first):
 `NODE_PATH=$(npm root -g) node testing/security/run.js`
