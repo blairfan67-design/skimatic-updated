@@ -2,7 +2,7 @@
 
     python prompt_lab.py                     # analyze every paragraph in the file, print picks
     python prompt_lab.py --simplify "The committee, after months of debate, approved the bill."
-    python prompt_lab.py --score             # analyze once, compare with gold.json (1 Gemini call)
+    python prompt_lab.py --score             # analyze once, compare with gold.json (1 OpenAI call)
     python prompt_lab.py --score-simplify    # simplify 5 gold sentences, compare with gold_simplify.json
     python prompt_lab.py --score-simplify --limit 10
 
@@ -10,7 +10,7 @@ Paragraphs in test_paragraphs.txt are separated by a blank line. Lines starting
 with '#' are comments (use them to label the article type).
 Edit prompts.py, re-run, compare. Write down what worked in docs/PROMPT_NOTES.md.
 
-Quota: the free tier allows ~20 Gemini calls a day. --score costs exactly 1
+Cost: every OpenAI call is billed. --score costs exactly 1
 call, --score-simplify costs --limit calls (default 5). Set MOCK_LLM=1 to try
 the script itself without spending any.
 """
@@ -73,7 +73,7 @@ def pct(part: float, whole: float) -> str:
 
 
 def highlights_of(result) -> list:
-    """The raw highlight list from a Gemini reply, or [] if the reply has an odd shape.
+    """The raw highlight list from a OpenAI reply, or [] if the reply has an odd shape.
 
     The call is already paid for by now, so a strange reply must still get
     printed and scored (as 0), not crash the script.

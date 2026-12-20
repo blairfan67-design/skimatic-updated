@@ -153,10 +153,10 @@ def test_uncached_requests_are_rate_limited(monkeypatch):
 
 
 def test_quota_errors_get_the_friendly_message(monkeypatch):
-    from google.genai import errors
+    from tests.test_study import openai_error
 
     async def boom(paragraphs):
-        raise errors.ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED", "message": "quota exceeded per day"}})
+        raise openai_error(429, "insufficient_quota", "You exceeded your current quota.")
     monkeypatch.setattr(main.llm, "outline", boom)
     r = client.post("/outline", json=body())
     assert r.status_code == 503

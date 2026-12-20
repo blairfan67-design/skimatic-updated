@@ -1,13 +1,13 @@
-"""Security gate item 6: stop one person from spending the whole Gemini quota.
+"""Security gate item 6: stop one person from spending the whole AI budget.
 
-There is no login, so without this a simple loop can use up the free tier's
-~20 calls a day in a few seconds and the demo fails.
+There is no login, so without this a simple loop could spend your OpenAI
+credit in a few minutes.
 
 Two guards, both in memory (they reset when the server restarts, which is fine
 for one small server):
-- check(): per-IP limits, called BEFORE any Gemini call. Requests answered from
+- check(): per-IP limits, called BEFORE any OpenAI call. Requests answered from
   the cache never reach it, so re-opening an article costs nothing.
-- take_ai_call(): an optional cap on Gemini calls per day for the whole server
+- take_ai_call(): an optional cap on OpenAI calls per day for the whole server
   (DAILY_AI_BUDGET). Off unless set; useful once billing is on.
 """
 
@@ -81,24 +81,24 @@ def _forget_idle(now: float, longest: int) -> None:
 # --- daily budget for the whole server -----------------------------------------
 
 DAILY_AI_BUDGET = int(os.getenv("DAILY_AI_BUDGET", "0").strip() or 0)  # 0 = no cap
-# Gemini's free-tier daily quota resets at midnight Pacific time.
+# The budget day starts at midnight Pacific time.
 QUOTA_TIMEZONE = ZoneInfo("America/Los_Angeles")
 _budget = {"day": None, "used": 0}
 
 
 class BudgetExhausted(Exception):
-    """Looks like Gemini's own daily-quota error, so main.py shows the same
+    """Looks like OpenAI's own used-up-quota error, so main.py shows the same
     "daily limit" message for it."""
 
-    code = 429
-    status = "RESOURCE_EXHAUSTED"
+    status_code = 429
+    code = "insufficient_quota"
 
     def __str__(self):
-        return "Local DAILY_AI_BUDGET reached (GenerateRequestsPerDay)"
+        return "Local DAILY_AI_BUDGET reached"
 
 
 def take_ai_call() -> None:
-    """Count one Gemini call; raise BudgetExhausted if today's budget is used up."""
+    """Count one OpenAI call; raise BudgetExhausted if today's budget is used up."""
     if DAILY_AI_BUDGET <= 0:
         return
     today = datetime.now(QUOTA_TIMEZONE).date()

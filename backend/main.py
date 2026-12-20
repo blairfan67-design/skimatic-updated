@@ -108,7 +108,7 @@ async def bad_request_shape(request: Request, exc: RequestValidationError):
 # 5.1 CORS: only Chrome extensions may call us from a browser. The extension
 # itself doesn't even need this (its background worker has host permission, so
 # Chrome lets it through without CORS), but allowing "*" let ANY website a
-# visitor opens call this server and spend the Gemini quota. Set EXTENSION_ID
+# visitor opens call this server and spend the AI budget. Set EXTENSION_ID
 # (from chrome://extensions) to allow only our own extension.
 EXTENSION_ID = os.getenv("EXTENSION_ID", "").strip()
 EXTENSION_ORIGINS = (
@@ -129,27 +129,27 @@ Role = Literal["main", "evidence", "background", "counter"]
 MAX_PARAGRAPHS = 200
 MAX_TOTAL_CHARS = 60_000
 MAX_MAIN = 3  # "main" highlights per article (the prompt asks for 1-3)
-# Very long articles are split so Gemini's JSON reply doesn't get cut off.
+# Very long articles are split so OpenAI's JSON reply doesn't get cut off.
 # The reply grows with the amount of text, not the number of paragraphs, so we
 # split on size. Every chunk is one call from the ~20-a-day free quota, so the
 # limits are generous: anything the extension sends (<= 80 paragraphs) under
 # 20,000 characters is 1 call, and the biggest allowed article is usually 3
 # calls (up to 5 in the worst case: several ~21,000-character paragraphs
 # between short ones can't share a chunk under CHUNK_MAX_CHARS).
-CHUNK_CHARS = 20_000  # aim for about this many characters per Gemini call...
+CHUNK_CHARS = 20_000  # aim for about this many characters per OpenAI call...
 CHUNK_MAX_CHARS = 24_000  # ...and never more than this (unless one paragraph is longer)
 CHUNK_MAX_PARAGRAPHS = 80  # and at most this many paragraphs per call
 PARALLEL_CALLS = 2  # chunks sent at the same time (more trips the per-minute limit)
 
-# Same article or sentence again -> answer from memory, no Gemini call.
+# Same article or sentence again -> answer from memory, no OpenAI call.
 ANALYZE_CACHE = cache.LRUCache(256)
 SIMPLIFY_CACHE = cache.LRUCache(256)
 # /study answers are AI-written questions, not article sentences (see HANDOFF.md, Privacy).
 STUDY_CACHE = cache.LRUCache(256)
 # /outline answers are positions (paragraph ids) plus short AI-written labels.
 OUTLINE_CACHE = cache.LRUCache(256)
-# /study is always ONE Gemini call, so it only sees the start of a very long
-# article: about the size of one /analyze chunk, which Gemini answers reliably.
+# /study is always ONE OpenAI call, so it only sees the start of a very long
+# article: about the size of one /analyze chunk, which OpenAI answers reliably.
 STUDY_MAX_CHARS = 25_000
 
 
@@ -232,8 +232,8 @@ ERRORS = {
 }
 GENERIC_ERROR = (502, "The AI didn't answer properly. Try again.")
 FIX_HINTS = {
-    "bad_key": "check GEMINI_API_KEY in backend/.env (or the Render environment)",
-    "bad_model": "check GEMINI_MODEL in backend/.env (or the Render environment)",
+    "bad_key": "check OPENAI_API_KEY in backend/.env (or the Render environment)",
+    "bad_model": "check OPENAI_MODEL in backend/.env (or the Render environment)",
 }
 
 
@@ -265,7 +265,7 @@ def health():
 def check_limits(paragraphs: list[Paragraph]) -> list[Paragraph]:
     """Reject requests we can't or shouldn't send; return the non-blank paragraphs.
 
-    Blank paragraphs are dropped so they never cost part of a Gemini call, and
+    Blank paragraphs are dropped so they never cost part of a OpenAI call, and
     an all-blank request is a 400 instead of a wasted call.
     """
     if len(paragraphs) > MAX_PARAGRAPHS:
@@ -349,7 +349,7 @@ _IN_FLIGHT: dict[str, asyncio.Task] = {}
 
 
 async def ask_once(key: str, make_call):
-    """Run make_call(), unless the same question is already on its way to Gemini.
+    """Run make_call(), unless the same question is already on its way to OpenAI.
 
     A double-clicked Analyze button sends two identical requests before the
     first answer is cached. The second one waits for the first one's answer
@@ -372,7 +372,7 @@ def chunk_key(chunk: list[Paragraph]) -> str:
 
 
 async def ask_chunk(chunk: list[Paragraph], key: str) -> list[dict]:
-    """One Gemini call for one chunk. Caches the cleaned answer if it has anything in it."""
+    """One OpenAI call for one chunk. Caches the cleaned answer if it has anything in it."""
     ratelimit.take_ai_call()  # 6.3 optional daily cap for the whole server
     result = await llm.analyze(chunk)
     raw = result.get("highlights", []) if isinstance(result, dict) else []
@@ -383,7 +383,7 @@ async def ask_chunk(chunk: list[Paragraph], key: str) -> list[dict]:
 
 
 async def analyze_chunk(chunk, limiter: asyncio.Semaphore, limit_errors: list) -> tuple[list[dict], bool]:
-    """Highlights for one chunk, from the cache or from Gemini. Returns (highlights, was_cached).
+    """Highlights for one chunk, from the cache or from OpenAI. Returns (highlights, was_cached).
 
     Each chunk is cached on its own, so if one chunk of a long article fails,
     analyzing again only pays for that chunk.
@@ -452,7 +452,7 @@ async def analyze_in_chunks(paragraphs: list[Paragraph]) -> list[dict]:
 @app.post("/analyze", response_model=AnalyzeResponse)
 async def analyze(req: AnalyzeRequest, request: Request):
     paragraphs = check_limits(req.paragraphs)
-    # 6.1 Per-IP limit before any Gemini call; a fully cached article is free.
+    # 6.1 Per-IP limit before any OpenAI call; a fully cached article is free.
     if any(ANALYZE_CACHE.get(chunk_key(c)) is None for c in split_into_chunks(paragraphs)):
         ratelimit.check("analyze", request)
     try:
@@ -480,7 +480,7 @@ def cap_main(highlights: list[dict]) -> list[dict]:
 
 
 async def ask_simplify(sentence: str, key: str) -> list[str]:
-    """One Gemini call for one sentence. Caches the cleaned answer if it isn't empty."""
+    """One OpenAI call for one sentence. Caches the cleaned answer if it isn't empty."""
     ratelimit.take_ai_call()  # 6.3 optional daily cap for the whole server
     raw = await llm.simplify(sentence)
     core = filters.clean_core(raw.get("core", []) if isinstance(raw, dict) else [], sentence)
@@ -512,7 +512,7 @@ async def simplify(req: SimplifyRequest, request: Request):
 
 
 # ---------------------------------------------------------------------------
-# /study: questions before reading, a quiz after (one Gemini call per article)
+# /study: questions before reading, a quiz after (one OpenAI call per article)
 # ---------------------------------------------------------------------------
 
 MIN_QUIZ = 2  # fewer than this is not worth showing as a quiz
@@ -551,7 +551,7 @@ def study_key(paragraphs: list[Paragraph]) -> str:
 
 
 async def ask_study(paragraphs: list[Paragraph], key: str) -> dict:
-    """One Gemini call; cleans the answer and caches it only if the quiz is usable."""
+    """One OpenAI call; cleans the answer and caches it only if the quiz is usable."""
     ratelimit.take_ai_call()  # 6.3 optional daily cap for the whole server
     result = filters.clean_study(await llm.study(paragraphs), paragraphs)
     if len(result["quiz"]) < MIN_QUIZ:
@@ -581,7 +581,7 @@ async def study(req: StudyRequest, request: Request):
 
 
 # ---------------------------------------------------------------------------
-# /outline: the article's skeleton (one Gemini call per article)
+# /outline: the article's skeleton (one OpenAI call per article)
 # ---------------------------------------------------------------------------
 
 class OutlineAnswerEmpty(Exception):
@@ -595,7 +595,7 @@ def outline_key(paragraphs: list[Paragraph]) -> str:
 
 
 async def ask_outline(paragraphs: list[Paragraph], key: str) -> list[dict]:
-    """One Gemini call; cleans the answer and caches it only if it has a section."""
+    """One OpenAI call; cleans the answer and caches it only if it has a section."""
     ratelimit.take_ai_call()  # 6.3 optional daily cap for the whole server
     sections = filters.clean_outline(await llm.outline(paragraphs), paragraphs)
     if not sections:

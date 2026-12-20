@@ -34,10 +34,10 @@ Scoring is now one command each (tested in mock mode only, so far):
 
 ## Model, key and quota
 
-- `GEMINI_MODEL=gemini-3.6-flash` (the repo default). On our key, `gemini-2.5-flash` returns 404 ("no longer available to new users"), and `gemini-3.8-flash` times out.
-- **Free tier: 20 generate requests per day per model.** `gemini-3.5-flash` counts against the same quota as 3.6-flash, so switching between them doesn't help. Every article and every sentence click is a call, so the demo will likely need billing turned on or a second key.
-- `GEMINI_API_KEY` is **not** in this repo and never will be. Ask me for it directly, or make your own at aistudio.google.com/apikey. Heads up: a UMass Google account cannot create the Cloud project you need, so use a personal Gmail.
-- Temperature 0.2. Higher values make the model paraphrase, and paraphrased sentences get dropped.
+- **The backend now uses OpenAI, not Gemini.** `OPENAI_API_KEY` and `OPENAI_MODEL` (default `gpt-5.4-mini`) in `backend/.env`. The older Gemini notes elsewhere in this file are history.
+- OpenAI bills per call (prepaid credit). A used-up balance (`insufficient_quota`) shows the "daily limit" message; the per-minute limit shows "Wait a minute". Every article and every sentence click is a call; the cache keeps repeats free.
+- `OPENAI_API_KEY` is **not** in this repo and never will be. Make one at platform.openai.com/api-keys.
+- Reasoning models (`gpt-5*`, `o*`) only allow the default temperature, so they get `reasoning_effort=low` (`OPENAI_REASONING_EFFORT`) instead. Other models get temperature 0.2: higher values make the model paraphrase, and paraphrased sentences get dropped.
 
 ## Test data
 

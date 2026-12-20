@@ -1,6 +1,6 @@
-"""A small in-memory cache so the same article or sentence never costs two Gemini calls.
+"""A small in-memory cache so the same article or sentence never costs two OpenAI calls.
 
-The free Gemini tier allows ~20 requests a day, so re-analyzing an article
+Every OpenAI call costs money, so re-analyzing an article
 the reader already highlighted (page reload, second demo run) must be free.
 The cache lives in the server's memory: it is empty after every restart.
 """
