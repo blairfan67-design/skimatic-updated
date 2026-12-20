@@ -158,6 +158,7 @@ function resetForNewPage() {
   showPageTitle();
   syncPageState();
   if (self.scrStudyRefresh) scrStudyRefresh(); // that tab's questions, if it has any
+  if (self.scrMapRefresh) scrMapRefresh(); // that tab's article map, if it has one
 }
 if (chrome.tabs && chrome.tabs.onActivated) {
   chrome.tabs.onActivated.addListener((info) => {
@@ -447,6 +448,7 @@ $("clear").addEventListener("click", async () => {
   renderCounts(null);
   renderProgress(null);
   emitPage("HIGHLIGHTS_STATE", { items: [], hiddenRoles: [] }); // empty the key points list
+  if (self.scrMapRefresh) scrMapRefresh(); // Clear also forgets the article map
   $("analyze").querySelector(".btn-label").textContent = "Highlight this article";
   setStatus("Highlights cleared.");
 });

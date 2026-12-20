@@ -289,3 +289,45 @@ def clean_study(raw, paragraphs) -> dict:
                 break
         result[field] = kept
     return result
+
+
+# ---------------------------------------------------------------------------
+# /outline: sections of the article (runs of paragraphs with a role and a label)
+# ---------------------------------------------------------------------------
+
+MAX_SECTIONS = 40
+MAX_LABEL_CHARS = 48
+
+
+def clean_outline(raw, paragraphs) -> list[dict]:
+    """Keep only well-formed sections, in article order, never overlapping.
+
+    start_id and end_id must be paragraphs the model was shown, with start_id not
+    after end_id (in the order the paragraphs were sent). A section that overlaps
+    an earlier one is dropped; gaps are left as they are (those paragraphs just
+    get no section). Only the listed keys are copied.
+    """
+    order = {p.id: i for i, p in enumerate(paragraphs)}
+    items = raw.get("sections") if isinstance(raw, dict) else None
+    sections = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        start = as_paragraph_id(item.get("start_id"))
+        end = as_paragraph_id(item.get("end_id"))
+        role = item.get("role")
+        if start not in order or end not in order or order[start] > order[end] or role not in ROLES:
+            continue
+        label = shorten(clean_text(item.get("label")).strip(" .;:"), MAX_LABEL_CHARS)
+        sections.append({"start_id": start, "end_id": end, "role": role, "label": label})
+
+    sections.sort(key=lambda s: order[s["start_id"]])
+    kept, last_end = [], -1
+    for s in sections:
+        if order[s["start_id"]] <= last_end:
+            continue  # overlaps the section before it
+        kept.append(s)
+        last_end = order[s["end_id"]]
+        if len(kept) == MAX_SECTIONS:
+            break
+    return kept

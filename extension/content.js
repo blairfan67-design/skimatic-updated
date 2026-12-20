@@ -53,7 +53,7 @@
   function parseArticle() {
     const clone = document.cloneNode(true);
     // Don't let our own UI (reading view, live region) look like part of the article.
-    clone.querySelectorAll("#scr-reader, #scr-live").forEach((el) => el.remove());
+    clone.querySelectorAll("#scr-reader, #scr-live, .scr-sec-label").forEach((el) => el.remove());
     // Nor our highlights and block markers: the article is the site's own text
     // (a simplified highlight goes back to its full sentence).
     clone.querySelectorAll("mark.scr-hl").forEach((m) => {
@@ -364,7 +364,9 @@
   // Keyboard + screen readers: the first mark of each highlight acts as a button.
   // When its role is hidden it goes back to being plain text (not tabbable).
   function decorateMark(mark) {
-    if (isRoleHidden(roleOf(mark))) {
+    // Article map: in "Skeleton" or "Guess" the key sentences are hidden on purpose,
+    // so they must not announce themselves either (map.js sets html.scr-map-hide).
+    if (isRoleHidden(roleOf(mark)) || html.classList.contains("scr-map-hide")) {
       ["tabindex", "role", "aria-pressed", "aria-label"].forEach((a) => mark.removeAttribute(a));
       return;
     }
@@ -657,44 +659,53 @@
     if (marks[0] && marks[0].hasAttribute("role")) marks[0].setAttribute("aria-pressed", String(pressed));
   }
 
-  async function toggleBackbone(mark) {
-    if (isRoleHidden(roleOf(mark))) return;
+  async function toggleBackbone(mark, quiet = false) {
+    // quiet: the article map's "Backbone" level simplifies every key sentence in a
+    // row and says so once itself, instead of one announcement per sentence.
+    const say = quiet ? () => {} : announce;
+    // Returns true when the sentence now shows its backbone.
+    if (isRoleHidden(roleOf(mark))) return false;
     const marks = marksFor(idOf(mark));
 
     if (mark.dataset.scrOriginal !== undefined) { // already simplified -> toggle back
       marks.forEach(unsimplify);
       setPressed(marks, false);
-      announce("Showing the full sentence.");
-      return;
+      say("Showing the full sentence.");
+      return false;
     }
-    if (mark.classList.contains("scr-loading")) return; // a request is already running
+    if (mark.classList.contains("scr-loading")) return false; // a request is already running
     const index = indexOfId.get(idOf(mark));
-    if (index === undefined) return;
+    if (index === undefined) return false;
     marks.forEach((m) => m.classList.add("scr-loading"));
-    announce("Simplifying…");
+    say("Simplifying…");
     try {
       // Only the index: the page can't choose what text is sent to the AI.
       const res = await chrome.runtime.sendMessage({ type: "SIMPLIFY", index });
       if (res && res.ok && res.data && Array.isArray(res.data.core)) {
         renderCore(marks, res.data.core);
         setPressed(marks, true);
-        announce(`Backbone: ${res.data.core.join(" ")}`);
+        say(`Backbone: ${res.data.core.join(" ")}`);
+        return true;
       } else {
         console.warn("[SCR] simplify failed", res && res.error);
-        announce("Couldn't simplify this sentence.");
+        say("Couldn't simplify this sentence.");
       }
     } catch (e) {
       console.warn("[SCR] simplify failed", e);
-      announce("Couldn't simplify this sentence.");
+      say("Couldn't simplify this sentence.");
     } finally {
       marks.forEach((m) => m.classList.remove("scr-loading"));
     }
+    return false;
   }
 
   // Only real clicks and key presses on our own marks: a page script can call
   // mark.click() or dispatch fake events, and must not be able to trigger the AI.
   document.addEventListener("click", (e) => {
     if (!e.isTrusted) return;
+    // The article map's guess mode takes clicks on the article first (map.js).
+    if (self.SCR_PAGE.clickHook && self.SCR_PAGE.clickHook(e)) return;
+    if (html.classList.contains("scr-map-hide")) return; // key sentences are hidden
     const mark = e.target.closest && e.target.closest("mark.scr-hl");
     if (mark && SCR.isOwnMark(mark)) toggleBackbone(mark);
   });
@@ -704,6 +715,7 @@
     if (!e.isTrusted || (e.key !== "Enter" && e.key !== " ")) return;
     const mark = e.target.closest && e.target.closest('mark.scr-hl[role="button"]');
     if (!mark || e.target !== mark || !SCR.isOwnMark(mark)) return;
+    if (html.classList.contains("scr-map-hide")) return;
     e.preventDefault(); // Space would scroll the page, Enter might follow a parent link
     toggleBackbone(mark);
   });
@@ -807,6 +819,8 @@
     setRoot, ensureBlocks, blocksIn, getParsedArticle, firstMarks, marksFor, isRoleHidden,
     setHiddenRoles, on, emit, handlers, notifyPanel,
     parseArticle, parseRgb, luminance, blend, backgroundOf, checkDarkSite,
-    sendHighlightsState,
+    sendHighlightsState, refreshMarkButtons,
+    // for map.js (article map):
+    findParagraphBlock, toggleBackbone, showColors, isSimplified: (mark) => mark.dataset.scrOriginal !== undefined,
   };
 })();

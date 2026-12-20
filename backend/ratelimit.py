@@ -25,6 +25,8 @@ LIMITS = {
     "simplify": [(60, 20), (3600, 120)],
     # One call per article, and readers study far fewer articles than they skim.
     "study": [(60, 3), (3600, 20)],
+    # Article map: also one call per article.
+    "outline": [(60, 3), (3600, 20)],
 }
 TOO_FAST = "You're going too fast. Please wait a minute and try again."
 
